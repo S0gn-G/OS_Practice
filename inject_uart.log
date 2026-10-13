@@ -1,9 +1,24 @@
 OSLAB1 sid=2024302111292 mod97=0x52
 [chk=2290]
+DUMP-PAGETABLE begin
+L2 va=0x0000000000000000 pa=0x0000000084063000 perm=----
+L1 va=0x0000000000000000 pa=0x0000000083fb4000 perm=----
+LEAF va=0x0000000000000000 pa=0x0000000083fb5000 perm=r-xu
+LEAF va=0x0000000000001000 pa=0x0000000084064000 perm=rw-u
+LEAF va=0x0000000000002000 pa=0x0000000083fb3000 perm=rw--
+LEAF va=0x0000000000003000 pa=0x0000000084065000 perm=rw-u
+L2 va=0x0000003fc0000000 pa=0x0000000083fb6000 perm=----
+L1 va=0x0000003fffe00000 pa=0x0000000084062000 perm=----
+LEAF va=0x0000003fffffe000 pa=0x000000008405f000 perm=rw--
+LEAF va=0x0000003ffffff000 pa=0x0000000080003000 perm=r-x-
+DUMP-PAGETABLE end
 sh> hello
-exec hello
+abcexec hello
  failed
-sh> abcx
+sh> x
+x
+x
+x
 x
 x
 x
@@ -11,9 +26,6 @@ x
 exec abcx
  failed
 sh> x
-x
-x
-x
 x
 exec x
  failed
