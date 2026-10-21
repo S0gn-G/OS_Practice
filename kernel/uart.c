@@ -37,13 +37,15 @@
 #define LSR_TX_IDLE     (1 << 5) // THR can accept another character to send
 
 // for sending threads to serialize their writes
-// static struct sleeplock tx_lock;
+static struct spinlock tx_lock;
 static int tx_chan; // &tx_chan is the "wait channel"
 
 extern volatile int panicking; // from printk.c
 extern volatile int panicked;  // from printk.c
 
 void uartinit(void) {
+  initlock(&tx_lock, "uart");
+
   // disable interrupts.
   WriteReg(IER, 0x00);
 
@@ -65,28 +67,24 @@ void uartinit(void) {
 
   // enable transmit and receive interrupts.
   WriteReg(IER, IER_TX_ENABLE | IER_RX_ENABLE);
-
-  // initsleeplock(&tx_lock, "uart");
 }
 
 // transmit buf[] to the uart. it blocks if the
 // uart is busy, so it cannot be called from
 // interrupts, only from write() system calls.
 void uartwrite(char buf[], int n) {
-  // acquiresleep(&tx_lock);
-
   int i = 0;
+
+  acquire(&tx_lock);
   while (i < n) {
-    sleep_prepare(&tx_chan);
     if (ReadReg(LSR) & LSR_TX_IDLE) {
       WriteReg(THR, buf[i]);
       i += 1;
     } else {
-      sleep();
+      sleep(&tx_chan, &tx_lock);
     }
   }
-
-  // releasesleep(&tx_lock);
+  release(&tx_lock);
 }
 
 // write a byte to the uart without using
@@ -130,7 +128,9 @@ void uartintr(void) {
 
   if (ReadReg(LSR) & LSR_TX_IDLE) {
     // UART finished transmitting; wake up sending thread.
+    acquire(&tx_lock);
     wakeup(&tx_chan);
+    release(&tx_lock);
   }
 
   // read and process incoming characters, if any.

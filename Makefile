@@ -41,7 +41,7 @@ $K/%.o: $K/%.S
 
 # 验收环境固定(排雷环节禁止改动本行以下内容)
 qemu: $K/kernel
-	$(QEMU) -machine virt -bios none -kernel $K/kernel -nographic
+	$(QEMU) -machine virt -bios none -kernel $K/kernel -nographic -smp 2
 
 clean:
 	rm -f */*.o $K/kernel

@@ -422,10 +422,7 @@ int kwait(uint64 addr) {
     }
 
     // Wait for a child to exit.
-    sleep_prepare(p); //DOC: wait-sleep
-    release(&wait_lock);
-    sleep();
-    acquire(&wait_lock);
+    sleep(p, &wait_lock); //DOC: wait-sleep
   }
 }
 
@@ -542,39 +539,38 @@ void yield(void) {
   release(&p->lock);
 }
 
-// Register current process as waiting for wakeups on chan.
-void sleep_prepare(void* chan) {
+// Atomically release lk and sleep on chan.  lk must be held on entry and is
+// held again on return.  p->lock is held across the state change and swtch.
+void sleep(void* chan, struct spinlock* lk) {
   struct proc* p = myproc();
 
-  acquire(&p->lock);
   if (chan == 0)
-    panic("sleep_prepare: zero chan");
-  p->chan = chan;
-  release(&p->lock);
-}
-
-// Put the thread to sleep.  Assumes sleep_prepare() was called before.
-// If the channel registered by sleep_prepare() has been woken up in
-// the meantime, do not go to sleep, and instead return immediately.
-void sleep(void) {
-  struct proc* p = myproc();
+    panic("sleep: zero chan");
+  if (!holding(lk))
+    panic("sleep: lock");
 
   acquire(&p->lock);
-  if (p->chan != 0) {
-    // A voluntary sleep starts a new quantum when the process wakes; the
-    // scheduler resets last_slice_ticks at the next dispatch.
-    p->preempted = 0;
-    p->state = SLEEPING;
-    sched();
-  }
+  release(lk);
+
+  p->chan = chan;
+  p->preempted = 0;
+  p->state = SLEEPING;
+  sched();
+
+  p->chan = 0;
   release(&p->lock);
+  acquire(lk);
 }
 
 // Wake up all processes sleeping on channel chan.
 void wakeup(void* chan) {
   struct proc* p;
+  struct proc* cur = myproc();
 
   for (p = proc; p < &proc[NPROC]; p++) {
+    // Never try to acquire our own p->lock.
+    if (p == cur)
+      continue;
     acquire(&p->lock);
     if (p->chan == chan) {
       // If the process is waiting for wakeups on this channel,
