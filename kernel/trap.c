@@ -130,8 +130,27 @@ uint64 usertrap(void) {
     // Count only timer interrupts taken from user mode.
     p->cpu_ticks++;
     p->last_slice_ticks++;
-    if (ticks % LAB2_TICK == 0)
+    // MLFQ: demote only when the current level's quantum is exhausted.
+    // Voluntary sleeps (pause, console read, wait) do not come through here.
+    if (p->last_slice_ticks >= mlfq_quantum(p->mlfq_level)) {
+      if (p->mlfq_level < MLFQ_NLEVEL - 1)
+        p->mlfq_level++;
+      p->preempted = 0;
+      mycpu()->need_resched = 0;
       yield();
+    } else if (mycpu()->need_resched) {
+      p->preempted = 1;
+      mycpu()->need_resched = 0;
+      yield();
+    }
+  }
+
+  // A higher-priority process may have become runnable while we were in
+  // the kernel (e.g. a syscall), or during the yield above.
+  if (mycpu()->need_resched) {
+    p->preempted = 1;
+    mycpu()->need_resched = 0;
+    yield();
   }
 
   prepare_return();
@@ -197,12 +216,7 @@ void kerneltrap() {
     panic("kerneltrap");
   }
 
-  // give up the CPU if this is a timer interrupt.
-  if (which_dev == 2 && myproc() != 0 && ticks % LAB2_TICK == 0)
-    yield();
-
-  // the yield() may have caused some traps to occur,
-  // so restore trap registers for use by kernelvec.S's sepc instruction.
+  // restore the trap CSRs used by kernelvec.S's sret.
   w_sepc(sepc);
   w_sstatus(sstatus);
 }

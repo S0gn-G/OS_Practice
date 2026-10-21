@@ -45,6 +45,7 @@ int             kfork(void);
 int             killed(struct proc*);
 int             kkill(int);
 int             kwait(uint64);
+int             mlfq_quantum(int);
 struct cpu*     mycpu(void);
 struct proc*    myproc();
 void            procdump(void);

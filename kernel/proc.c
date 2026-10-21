@@ -82,6 +82,8 @@ static void freeproc(struct proc* p) {
   p->cpu_ticks = 0;
   p->last_slice_ticks = 0;
   p->tickets = 0;
+  p->mlfq_level = 0;
+  p->preempted = 0;
   p->state = UNUSED;
 }
 
@@ -172,6 +174,8 @@ found:
   p->cpu_ticks = 0;
   p->last_slice_ticks = 0;
   p->tickets = 7 + COURSE_SID % 13; // lab4 default ticket count
+  p->mlfq_level = 0;                // new processes start at the top queue
+  p->preempted = 0;
 
   // Allocate a trapframe page.
   if ((p->trapframe = (struct trapframe*)kalloc()) == 0) {
@@ -425,18 +429,27 @@ int kwait(uint64 addr) {
   }
 }
 
+// Time slice for an MLFQ level: 3, 6, 12, 24 ticks with LAB2_TICK == 3.
+int mlfq_quantum(int level) {
+  if (level < 0)
+    level = 0;
+  if (level >= MLFQ_NLEVEL)
+    level = MLFQ_NLEVEL - 1;
+  return LAB2_TICK << level;
+}
+
 // Per-CPU process scheduler.
 // Each CPU calls scheduler() after setting itself up.
 // Scheduler never returns.  It loops, doing:
-//  - choose a process to run.
+//  - choose the highest-priority runnable process.
 //  - swtch to start running that process.
 //  - eventually that process transfers control
 //    via swtch back to the scheduler.
 void scheduler(void) {
-  struct proc* p;
   struct cpu* c = mycpu();
 
   c->proc = 0;
+  c->rr_idx = NPROC - 1; // first scan starts at proc[0]
   for (;;) {
     // The most recent process to run may have had interrupts
     // turned off; enable them to avoid a deadlock if all
@@ -446,14 +459,36 @@ void scheduler(void) {
     intr_on();
     intr_off();
 
-    int found = 0;
-    for (p = proc; p < &proc[NPROC]; p++) {
+    // Two-step selection: find the lowest MLFQ level (highest
+    // priority), using rr_idx to rotate among equal-level processes.
+    int best = -1;
+    int best_level = MLFQ_NLEVEL;
+    for (int n = 0; n < NPROC; n++) {
+      int i = (c->rr_idx + 1 + n) % NPROC;
+      struct proc* p = &proc[i];
+
       acquire(&p->lock);
+      if (p->state == RUNNABLE && p->mlfq_level < best_level) {
+        best = i;
+        best_level = p->mlfq_level;
+      }
+      release(&p->lock);
+    }
+
+    if (best >= 0) {
+      struct proc* p = &proc[best];
+
+      acquire(&p->lock);
+      // Re-check in case another CPU changed the state.
       if (p->state == RUNNABLE) {
-        // Switch to chosen process.  It is the process's job
-        // to release its lock and then reacquire it
-        // before jumping back to us.
-        p->last_slice_ticks = 0;
+        c->rr_idx = best;
+        c->need_resched = 0;
+        // A preempted process continues its current quantum; a process
+        // dispatched after sleeping or after exhausting a quantum starts
+        // a fresh one.
+        if (!p->preempted)
+          p->last_slice_ticks = 0;
+        p->preempted = 0;
         p->state = RUNNING;
         c->proc = p;
         swtch(&c->context, &p->context);
@@ -464,11 +499,9 @@ void scheduler(void) {
         // Process is done running for now.
         // It should have changed its p->state before coming back.
         c->proc = 0;
-        found = 1;
       }
       release(&p->lock);
-    }
-    if (found == 0) {
+    } else {
       // nothing to run; stop running on this core until an interrupt.
       asm volatile("wfi");
     }
@@ -528,6 +561,9 @@ void sleep(void) {
 
   acquire(&p->lock);
   if (p->chan != 0) {
+    // A voluntary sleep starts a new quantum when the process wakes; the
+    // scheduler resets last_slice_ticks at the next dispatch.
+    p->preempted = 0;
     p->state = SLEEPING;
     sched();
   }
@@ -549,6 +585,13 @@ void wakeup(void* chan) {
       // go to sleep, also set it back to RUNNING.
       if (p->state == SLEEPING) {
         p->state = RUNNABLE;
+
+        // If a higher-priority process just became runnable, ask the
+        // current process to yield on its way back to user space.
+        struct cpu* c = mycpu();
+        if (c->proc != 0 && c->proc != p && c->proc->state == RUNNING &&
+            p->mlfq_level < c->proc->mlfq_level)
+          c->need_resched = 1;
       }
     }
     release(&p->lock);

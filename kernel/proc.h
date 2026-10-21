@@ -24,7 +24,11 @@ struct cpu {
   struct context context; // swtch() here to enter scheduler().
   int noff;               // Depth of push_off() nesting.
   int intena;             // Were interrupts enabled before push_off()?
+  int rr_idx;             // MLFQ round-robin cursor.
+  int need_resched;       // A higher-priority process has become runnable.
 };
+
+#define MLFQ_NLEVEL 4 // lab4 policy 2: four MLFQ levels
 
 // per-process data for the trap handling code in trampoline.S.
 // sits in a page by itself just under the trampoline page in the
@@ -95,6 +99,8 @@ struct proc {
   int cpu_ticks;        // cumulative CPU ticks
   int last_slice_ticks; // ticks in the current/last scheduling slice
   int tickets;          // tickets for lottery/stride policies
+  int mlfq_level;       // current MLFQ queue, 0 is the highest priority
+  int preempted;        // yielded due to a higher-priority wakeup
 
   // these are private to the process, so p->lock need not be held.
   uint64 kstack;               // Virtual address of kernel stack

@@ -59,7 +59,7 @@ clean:
 # 你的 sys_exec 从内嵌程序表按名字查找并加载(表格式见下方注释)。
 
 UPROGS = sh hi spin badecall bufstorm badaccess memcap
-UPROGS += bench lottery_test stride_test
+UPROGS += bench lottery_test stride_test mlfq_test
 
 OBJCOPY ?= riscv64-unknown-elf-objcopy
 SIZE    ?= riscv64-unknown-elf-size
