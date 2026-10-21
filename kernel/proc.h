@@ -90,6 +90,12 @@ struct proc {
   // wait_lock must be held when using this:
   struct proc* parent; // Parent process
 
+  // lab4 scheduling statistics. cpu_ticks/last_slice_ticks are updated by
+  // the current process and read under p->lock by schedstat().
+  int cpu_ticks;        // cumulative CPU ticks
+  int last_slice_ticks; // ticks in the current/last scheduling slice
+  int tickets;          // tickets for lottery/stride policies
+
   // these are private to the process, so p->lock need not be held.
   uint64 kstack;               // Virtual address of kernel stack
   uint64 sz;                   // Size of process memory (bytes)

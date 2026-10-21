@@ -126,8 +126,13 @@ uint64 usertrap(void) {
     kexit(-1);
 
   // give up the CPU if this is a timer interrupt.
-  if (which_dev == 2 && ticks % LAB2_TICK == 0)
-    yield();
+  if (which_dev == 2) {
+    // Count only timer interrupts taken from user mode.
+    p->cpu_ticks++;
+    p->last_slice_ticks++;
+    if (ticks % LAB2_TICK == 0)
+      yield();
+  }
 
   prepare_return();
 

@@ -4,6 +4,7 @@
 #include "riscv.h"
 #include "spinlock.h"
 #include "proc.h"
+#include "course_sid.h"
 #include "defs.h"
 
 struct cpu cpus[NCPU];
@@ -78,6 +79,9 @@ static void freeproc(struct proc* p) {
   p->chan = 0;
   p->killed = 0;
   p->xstate = 0;
+  p->cpu_ticks = 0;
+  p->last_slice_ticks = 0;
+  p->tickets = 0;
   p->state = UNUSED;
 }
 
@@ -165,6 +169,9 @@ static struct proc* allocproc(void) {
 found:
   p->pid = allocpid();
   p->state = USED;
+  p->cpu_ticks = 0;
+  p->last_slice_ticks = 0;
+  p->tickets = 7 + COURSE_SID % 13; // lab4 default ticket count
 
   // Allocate a trapframe page.
   if ((p->trapframe = (struct trapframe*)kalloc()) == 0) {
@@ -446,6 +453,7 @@ void scheduler(void) {
         // Switch to chosen process.  It is the process's job
         // to release its lock and then reacquire it
         // before jumping back to us.
+        p->last_slice_ticks = 0;
         p->state = RUNNING;
         c->proc = p;
         swtch(&c->context, &p->context);

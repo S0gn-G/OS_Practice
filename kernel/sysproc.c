@@ -1,10 +1,13 @@
 #include "types.h"
+#include "param.h"
 #include "riscv.h"
 #include "defs.h"
 #include "memlayout.h"
 #include "spinlock.h"
 #include "proc.h"
 #include "vm.h"
+
+extern struct proc proc[NPROC];
 
 uint64 sys_exit(void) {
   int n;
@@ -81,4 +84,70 @@ uint64 sys_kill(void) {
 
   argint(0, &pid);
   return kkill(pid);
+}
+
+// lab4: query a process's CPU tick counters.
+// pid == -1 means the current process.
+uint64 sys_schedstat(void) {
+  int pid;
+  uint64 ucpu, uslice;
+  int cpu = 0, slice = 0, found = 0;
+  struct proc* cur = myproc();
+
+  argint(0, &pid);
+  argaddr(1, &ucpu);
+  argaddr(2, &uslice);
+
+  if (pid == -1) {
+    acquire(&cur->lock);
+    cpu = cur->cpu_ticks;
+    slice = cur->last_slice_ticks;
+    release(&cur->lock);
+    found = 1;
+  } else if (pid > 0) {
+    for (int i = 0; i < NPROC; i++) {
+      struct proc* p = &proc[i];
+
+      acquire(&p->lock);
+      // An exited process is not a valid target.
+      if (p->pid == pid && p->state != UNUSED && p->state != ZOMBIE) {
+        cpu = p->cpu_ticks;
+        slice = p->last_slice_ticks;
+        found = 1;
+        release(&p->lock);
+        break;
+      }
+      release(&p->lock);
+    }
+  }
+
+  if (!found)
+    return -1;
+
+  // copyout may touch the user page table, so do it after dropping p->lock.
+  if (copyout(cur->pagetable, cur->sz, ucpu, (char*)&cpu, sizeof(cpu)) < 0)
+    return -1;
+  if (copyout(cur->pagetable, cur->sz, uslice, (char*)&slice, sizeof(slice)) < 0)
+    return -1;
+  return 0;
+}
+
+// lab4: return the hardware time CSR, not the tick counter.
+uint64 sys_time_rdtime(void) {
+  return r_time();
+}
+
+// lab4: set the current process's ticket count.
+uint64 sys_setickets(void) {
+  int tickets;
+  struct proc* p = myproc();
+
+  argint(0, &tickets);
+  if (tickets < 1)
+    return -1;
+
+  acquire(&p->lock);
+  p->tickets = tickets;
+  release(&p->lock);
+  return 0;
 }
