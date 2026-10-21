@@ -4,6 +4,7 @@
 // clang-format off
 struct context;
 struct proc;
+struct spinlock;
 
 // console.c
 void            consoleinit(void);
@@ -42,6 +43,7 @@ int             growproc(int);
 void            kexit(int);
 int             kfork(void);
 int             killed(struct proc*);
+int             kkill(int);
 int             kwait(uint64);
 struct cpu*     mycpu(void);
 struct proc*    myproc();
@@ -53,8 +55,19 @@ pagetable_t     proc_pagetable(struct proc*);
 void            sched(void);
 void            scheduler(void) __attribute__((noreturn));
 void            setkilled(struct proc*);
+void            sleep(void);
+void            sleep_prepare(void*);
 void            userinit(void);
+void            wakeup(void*);
 void            yield(void);
+
+// spinlock.c
+void            acquire(struct spinlock*);
+int             holding(struct spinlock*);
+void            initlock(struct spinlock*, char*);
+void            release(struct spinlock*);
+void            push_off(void);
+void            pop_off(void);
 
 // string.c
 void*           memmove(void*, const void*, uint);

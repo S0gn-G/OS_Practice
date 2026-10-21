@@ -13,6 +13,7 @@
 
 #include "types.h"
 #include "param.h"
+#include "spinlock.h"
 #include "memlayout.h"
 #include "riscv.h"
 #include "defs.h"
@@ -39,7 +40,7 @@ void consputc(int c) {
 }
 
 struct {
-  // struct spinlock lock;
+  struct spinlock lock;
 
   // input circular buffer
 #define INPUT_BUF_SIZE 128
@@ -82,19 +83,19 @@ int consoleread(int user_dst, uint64 dst, int n) {
   char cbuf;
 
   target = n;
-  // acquire(&cons.lock);
+  acquire(&cons.lock);
   while (n > 0) {
     // wait until interrupt handler has put some
     // input into cons.buffer.
     while (cons.r == cons.w) {
       if (killed(myproc())) {
-        // release(&cons.lock);
+        release(&cons.lock);
         return -1;
       }
-      // sleep_prepare(&cons.r);
-      // release(&cons.lock);
-      // sleep();
-      // acquire(&cons.lock);
+      sleep_prepare(&cons.r);
+      release(&cons.lock);
+      sleep();
+      acquire(&cons.lock);
     }
 
     c = cons.buf[cons.r++ % LAB2_BUF_SIZE];
@@ -122,7 +123,7 @@ int consoleread(int user_dst, uint64 dst, int n) {
       break;
     }
   }
-  // release(&cons.lock);
+  release(&cons.lock);
 
   return target - n;
 }
@@ -134,7 +135,7 @@ int consoleread(int user_dst, uint64 dst, int n) {
 // wake up consoleread() if a whole line has arrived.
 //
 void consoleintr(int c) {
-  // acquire(&cons.lock);
+  acquire(&cons.lock);
 
   switch (c) {
   case C('P'): // Print process list.
@@ -167,17 +168,17 @@ void consoleintr(int c) {
         // wake up consoleread() if a whole line (or end-of-file)
         // has arrived.
         cons.w = cons.e;
-        // wakeup(&cons.r);
+        wakeup(&cons.r);
       }
     }
     break;
   }
 
-  // release(&cons.lock);
+  release(&cons.lock);
 }
 
 void consoleinit(void) {
-  // initlock(&cons.lock, "cons");
+  initlock(&cons.lock, "cons");
 
   uartinit();
 

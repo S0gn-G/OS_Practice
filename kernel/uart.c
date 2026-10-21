@@ -6,6 +6,7 @@
 #include "param.h"
 #include "memlayout.h"
 #include "riscv.h"
+#include "spinlock.h"
 #include "defs.h"
 
 // the UART control registers are memory-mapped
@@ -37,7 +38,7 @@
 
 // for sending threads to serialize their writes
 // static struct sleeplock tx_lock;
-// static int tx_chan; // &tx_chan is the "wait channel"
+static int tx_chan; // &tx_chan is the "wait channel"
 
 extern volatile int panicking; // from printk.c
 extern volatile int panicked;  // from printk.c
@@ -76,12 +77,12 @@ void uartwrite(char buf[], int n) {
 
   int i = 0;
   while (i < n) {
-    // sleep_prepare(&tx_chan);
+    sleep_prepare(&tx_chan);
     if (ReadReg(LSR) & LSR_TX_IDLE) {
       WriteReg(THR, buf[i]);
       i += 1;
     } else {
-      // sleep();
+      sleep();
     }
   }
 
@@ -93,8 +94,8 @@ void uartwrite(char buf[], int n) {
 // to echo characters. it spins waiting for the uart's
 // output register to be empty.
 void uartputc_sync(int c) {
-  // if (panicking == 0)
-    // push_off();
+  if (panicking == 0)
+    push_off();
 
   if (panicked) {
     for (;;)
@@ -106,8 +107,8 @@ void uartputc_sync(int c) {
     ;
   WriteReg(THR, c);
 
-  // if (panicking == 0)
-    // pop_off();
+  if (panicking == 0)
+    pop_off();
 }
 
 // try to read one input character from the UART.
@@ -129,7 +130,7 @@ void uartintr(void) {
 
   if (ReadReg(LSR) & LSR_TX_IDLE) {
     // UART finished transmitting; wake up sending thread.
-    // wakeup(&tx_chan);
+    wakeup(&tx_chan);
   }
 
   // read and process incoming characters, if any.

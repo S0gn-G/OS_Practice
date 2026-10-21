@@ -6,12 +6,18 @@
 
 #include "types.h"
 #include "param.h"
+#include "spinlock.h"
 #include "memlayout.h"
 #include "riscv.h"
 #include "defs.h"
 
 volatile int panicking = 0; // printing a panic message
 volatile int panicked = 0;  // spinning forever at end of a panic
+
+// lock to avoid interleaving concurrent printk's.
+static struct {
+  struct spinlock lock;
+} pr;
 
 static char digits[] = "0123456789abcdef";
 
@@ -51,8 +57,8 @@ int printk(char* fmt, ...) {
   int i, cx, c0, c1, c2;
   char* s;
 
-  // if (panicking == 0)
-    // acquire(&pr.lock);
+  if (panicking == 0)
+    acquire(&pr.lock);
 
   va_start(ap, fmt);
   for (i = 0; (cx = fmt[i] & 0xff) != 0; i++) {
@@ -112,8 +118,8 @@ int printk(char* fmt, ...) {
   }
   va_end(ap);
 
-  // if (panicking == 0)
-    // release(&pr.lock);
+  if (panicking == 0)
+    release(&pr.lock);
 
   return 0;
 }
@@ -128,5 +134,5 @@ void panic(char* s) {
 }
 
 void printkinit(void) {
-  // initlock(&pr.lock, "pr");
+  initlock(&pr.lock, "pr");
 }

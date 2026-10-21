@@ -22,8 +22,8 @@ struct context {
 struct cpu {
   struct proc* proc;      // The process running on this cpu, or null.
   struct context context; // swtch() here to enter scheduler().
-  // int noff;               // Depth of push_off() nesting.
-  // int intena;             // Were interrupts enabled before push_off()?
+  int noff;               // Depth of push_off() nesting.
+  int intena;             // Were interrupts enabled before push_off()?
 };
 
 // per-process data for the trap handling code in trampoline.S.
@@ -78,7 +78,7 @@ enum procstate { UNUSED, USED, SLEEPING, RUNNABLE, RUNNING, ZOMBIE };
 
 // Per-process state
 struct proc {
-  // struct spinlock lock;
+  struct spinlock lock;
 
   // p->lock must be held when using these:
   enum procstate state; // Process state

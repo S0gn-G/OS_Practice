@@ -2,10 +2,12 @@
 #include "param.h"
 #include "memlayout.h"
 #include "riscv.h"
+#include "spinlock.h"
 #include "proc.h"
 #include "course_sid.h"
 #include "defs.h"
 
+struct spinlock tickslock;
 uint ticks;
 
 extern char trampoline[], uservec[];
@@ -15,10 +17,10 @@ void kernelvec();
 
 void clockintr() {
   if (cpuid() == 0) {
-    // acquire(&tickslock);
+    acquire(&tickslock);
     ticks++;
-    // wakeup(&ticks);
-    // release(&tickslock);
+    wakeup(&ticks);
+    release(&tickslock);
   }
 
   // ask for the next timer interrupt. this also clears
@@ -66,7 +68,7 @@ int devintr() {
 }
 
 void trapinit(void) {
-  // initlock(&tickslock, "time");
+  initlock(&tickslock, "time");
 }
 
 // set up to take exceptions and traps while in the kernel.

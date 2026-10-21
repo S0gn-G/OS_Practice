@@ -2,6 +2,7 @@
 #include "param.h"
 #include "memlayout.h"
 #include "riscv.h"
+#include "spinlock.h"
 #include "proc.h"
 #include "defs.h"
 
@@ -12,8 +13,15 @@ struct proc proc[NPROC];
 struct proc* initproc;
 
 int nextpid = 1;
+struct spinlock pid_lock;
 
 extern char trampoline[]; // trampoline.S
+
+// helps ensure that wakeups of wait()ing
+// parents are not lost. helps obey the
+// memory model when using p->parent.
+// must be acquired before any p->lock.
+struct spinlock wait_lock;
 
 // A fork child's very first scheduling by scheduler()
 // will swtch to forkret.
@@ -23,7 +31,7 @@ void forkret(void) {
   struct proc* p = myproc();
 
   // Still holding p->lock from scheduler.
-  // release(&p->lock);
+  release(&p->lock);
 
   if (first) {
     first = 0;
@@ -92,10 +100,10 @@ void proc_mapstacks(pagetable_t kpgtbl) {
 void procinit(void) {
   struct proc* p;
 
-  // initlock(&pid_lock, "nextpid");
-  // initlock(&wait_lock, "wait_lock");
+  initlock(&pid_lock, "nextpid");
+  initlock(&wait_lock, "wait_lock");
   for (p = proc; p < &proc[NPROC]; p++) {
-    // initlock(&p->lock, "proc");
+    initlock(&p->lock, "proc");
     p->state = UNUSED;
     p->kstack = KSTACK((int)(p - proc));
   }
@@ -119,20 +127,20 @@ struct cpu* mycpu(void) {
 
 // Return the current struct proc*, or zero if none.
 struct proc* myproc(void) {
-  // push_off();
+  push_off();
   struct cpu* c = mycpu();
   struct proc* p = c->proc;
-  // pop_off();
+  pop_off();
   return p;
 }
 
 int allocpid() {
   int pid;
 
-  // acquire(&pid_lock);
+  acquire(&pid_lock);
   pid = nextpid;
   nextpid = nextpid + 1;
-  // release(&pid_lock);
+  release(&pid_lock);
 
   return pid;
 }
@@ -145,11 +153,11 @@ static struct proc* allocproc(void) {
   struct proc* p;
 
   for (p = proc; p < &proc[NPROC]; p++) {
-    // acquire(&p->lock);
+    acquire(&p->lock);
     if (p->state == UNUSED) {
       goto found;
     } else {
-      // release(&p->lock);
+      release(&p->lock);
     }
   }
   return 0;
@@ -161,7 +169,7 @@ found:
   // Allocate a trapframe page.
   if ((p->trapframe = (struct trapframe*)kalloc()) == 0) {
     freeproc(p);
-    // release(&p->lock);
+    release(&p->lock);
     return 0;
   }
 
@@ -169,7 +177,7 @@ found:
   p->pagetable = proc_pagetable(p);
   if (p->pagetable == 0) {
     freeproc(p);
-    // release(&p->lock);
+    release(&p->lock);
     return 0;
   }
 
@@ -231,14 +239,14 @@ void userinit(void) {
 
   p->state = RUNNABLE;
 
-  // release(&p->lock);
+  release(&p->lock);
 }
 
 // Grow or shrink user memory by n bytes.
 // Return 0 on success, -1 on failure.
 int growproc(int n) {
   uint64 sz;
-  struct proc *p = myproc();
+  struct proc* p = myproc();
 
   sz = p->sz;
   if (n > 0) {
@@ -270,7 +278,7 @@ int kfork(void) {
   // Copy user memory from parent to child.
   if (uvmcopy(p->pagetable, np->pagetable, p->sz) < 0) {
     freeproc(np);
-    // release(&np->lock);
+    release(&np->lock);
     return -1;
   }
   np->sz = p->sz;
@@ -291,28 +299,28 @@ int kfork(void) {
 
   pid = np->pid;
 
-  // release(&np->lock);
+  release(&np->lock);
 
-  // acquire(&wait_lock);
+  acquire(&wait_lock);
   np->parent = p;
-  // release(&wait_lock);
+  release(&wait_lock);
 
-  // acquire(&np->lock);
+  acquire(&np->lock);
   np->state = RUNNABLE;
-  // release(&np->lock);
+  release(&np->lock);
 
   return pid;
 }
 
 // Pass p's abandoned children to init.
 // Caller must hold wait_lock.
-void reparent(struct proc *p) {
+void reparent(struct proc* p) {
   struct proc* pp;
 
   for (pp = proc; pp < &proc[NPROC]; pp++) {
     if (pp->parent == p) {
       pp->parent = initproc;
-      // wakeup(initproc);
+      wakeup(initproc);
     }
   }
 }
@@ -340,20 +348,20 @@ void kexit(int status) {
   // end_op();
   // p->cwd = 0;
 
-  // acquire(&wait_lock);
+  acquire(&wait_lock);
 
   // Give any children to init.
   reparent(p);
 
   // Parent might be sleeping in wait().
-  // wakeup(p->parent);
+  wakeup(p->parent);
 
-  // acquire(&p->lock);
+  acquire(&p->lock);
 
   p->xstate = status;
   p->state = ZOMBIE;
 
-  // release(&wait_lock);
+  release(&wait_lock);
 
   // Jump into the scheduler, never to return.
   sched();
@@ -367,7 +375,7 @@ int kwait(uint64 addr) {
   int havekids, pid;
   struct proc* p = myproc();
 
-  // acquire(&wait_lock);
+  acquire(&wait_lock);
 
   for (;;) {
     // Scan through table looking for exited children.
@@ -375,38 +383,38 @@ int kwait(uint64 addr) {
     for (pp = proc; pp < &proc[NPROC]; pp++) {
       if (pp->parent == p) {
         // make sure the child isn't still in exit() or swtch().
-        // acquire(&pp->lock);
+        acquire(&pp->lock);
 
         havekids = 1;
         if (pp->state == ZOMBIE) {
           // Found one.
           pid = pp->pid;
-          if (addr != 0 && copyout(p->pagetable, p->sz, addr, (char *)&pp->xstate, sizeof(pp->xstate)) < 0) {
-            // release(&pp->lock);
-            // release(&wait_lock);
+          if (addr != 0 && copyout(p->pagetable, p->sz, addr, (char*)&pp->xstate, sizeof(pp->xstate)) < 0) {
+            release(&pp->lock);
+            release(&wait_lock);
             return -1;
           }
           pp->parent = 0;
           freeproc(pp);
-          // release(&pp->lock);
-          // release(&wait_lock);
+          release(&pp->lock);
+          release(&wait_lock);
           return pid;
         }
-        // release(&pp->lock);
+        release(&pp->lock);
       }
     }
 
     // No point waiting if we don't have any children.
     if (!havekids || killed(p)) {
-      // release(&wait_lock);
+      release(&wait_lock);
       return -1;
     }
 
     // Wait for a child to exit.
-    // sleep_prepare(p); //DOC: wait-sleep
-    // release(&wait_lock);
-    // sleep();
-    // acquire(&wait_lock);
+    sleep_prepare(p); //DOC: wait-sleep
+    release(&wait_lock);
+    sleep();
+    acquire(&wait_lock);
   }
 }
 
@@ -433,7 +441,7 @@ void scheduler(void) {
 
     int found = 0;
     for (p = proc; p < &proc[NPROC]; p++) {
-      // acquire(&p->lock);
+      acquire(&p->lock);
       if (p->state == RUNNABLE) {
         // Switch to chosen process.  It is the process's job
         // to release its lock and then reacquire it
@@ -443,14 +451,14 @@ void scheduler(void) {
         swtch(&c->context, &p->context);
 
         // Don't re-enable interrupts on release.
-        // mycpu()->intena = 0;
+        mycpu()->intena = 0;
 
         // Process is done running for now.
         // It should have changed its p->state before coming back.
         c->proc = 0;
         found = 1;
       }
-      // release(&p->lock);
+      release(&p->lock);
     }
     if (found == 0) {
       // nothing to run; stop running on this core until an interrupt.
@@ -467,46 +475,116 @@ void scheduler(void) {
 // break in the few places where a lock is held but
 // there's no process.
 void sched(void) {
-  // int intena;
+  int intena;
   struct proc* p = myproc();
 
-  intr_off();
-  // if (!holding(&p->lock))
-    // panic("sched p->lock");
-  // if (mycpu()->noff != 1)
-    // panic("sched locks");
+  if (!holding(&p->lock))
+    panic("sched p->lock");
+  if (mycpu()->noff != 1)
+    panic("sched locks");
   if (p->state == RUNNING)
     panic("sched RUNNING");
   if (intr_get())
     panic("sched interruptible");
 
-  // intena = mycpu()->intena;
+  intena = mycpu()->intena;
   swtch(&p->context, &mycpu()->context);
-  // mycpu()->intena = intena;
+  mycpu()->intena = intena;
 }
 
 // Give up the CPU for one scheduling round.
 void yield(void) {
-  struct proc *p = myproc();
-  // acquire(&p->lock);
+  struct proc* p = myproc();
+  acquire(&p->lock);
   p->state = RUNNABLE;
   sched();
-  // release(&p->lock);
+  release(&p->lock);
+}
+
+// Register current process as waiting for wakeups on chan.
+void sleep_prepare(void* chan) {
+  struct proc* p = myproc();
+
+  acquire(&p->lock);
+  if (chan == 0)
+    panic("sleep_prepare: zero chan");
+  p->chan = chan;
+  release(&p->lock);
+}
+
+// Put the thread to sleep.  Assumes sleep_prepare() was called before.
+// If the channel registered by sleep_prepare() has been woken up in
+// the meantime, do not go to sleep, and instead return immediately.
+void sleep(void) {
+  struct proc* p = myproc();
+
+  acquire(&p->lock);
+  if (p->chan != 0) {
+    p->state = SLEEPING;
+    sched();
+  }
+  release(&p->lock);
+}
+
+// Wake up all processes sleeping on channel chan.
+void wakeup(void* chan) {
+  struct proc* p;
+
+  for (p = proc; p < &proc[NPROC]; p++) {
+    acquire(&p->lock);
+    if (p->chan == chan) {
+      // If the process is waiting for wakeups on this channel,
+      // signal that the wakeup happened by clearing p->chan.
+      p->chan = 0;
+
+      // If this waiting process has gotten so far as to actually
+      // go to sleep, also set it back to RUNNING.
+      if (p->state == SLEEPING) {
+        p->state = RUNNABLE;
+      }
+    }
+    release(&p->lock);
+  }
+}
+
+// Kill the process with the given pid.
+// The victim won't exit until it tries to return
+// to user space (see usertrap() in trap.c).
+int kkill(int pid) {
+  struct proc* p;
+
+  if (pid == 0)
+    return -1;
+
+  for (p = proc; p < &proc[NPROC]; p++) {
+    acquire(&p->lock);
+    if (p->pid == pid) {
+      p->killed = 1;
+      if (p->state == SLEEPING) {
+        // Wake process from sleep().
+        p->state = RUNNABLE;
+      }
+      release(&p->lock);
+      return 0;
+    }
+    release(&p->lock);
+  }
+  return -1;
 }
 
 void setkilled(struct proc* p)
 {
-  // acquire(&p->lock);
+  acquire(&p->lock);
   p->killed = 1;
-  // release(&p->lock);
+  release(&p->lock);
 }
 
 int killed(struct proc* p) {
   int k;
 
-  // acquire(&p->lock);
+  acquire(&p->lock);
   k = p->killed;
-  // release(&p->lock);
+  release(&p->lock);
   return k;
 }
 

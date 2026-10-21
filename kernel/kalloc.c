@@ -11,6 +11,7 @@
 //
 #include "types.h"
 #include "memlayout.h"
+#include "spinlock.h"
 #include "riscv.h"
 #include "course_sid.h"
 #include "defs.h"
