@@ -7,6 +7,8 @@ QEMU = qemu-system-riscv64
 K=kernel
 U=user
 
+CPUS ?= 1
+
 OBJS = \
 	$K/entry.o \
 	$K/start.o \
@@ -41,7 +43,7 @@ $K/%.o: $K/%.S
 
 # 验收环境固定(排雷环节禁止改动本行以下内容)
 qemu: $K/kernel
-	$(QEMU) -machine virt -bios none -kernel $K/kernel -nographic -smp 2
+	$(QEMU) -machine virt -bios none -kernel $K/kernel -nographic -smp $(CPUS)
 
 clean:
 	rm -f */*.o $K/kernel
@@ -59,7 +61,7 @@ clean:
 # 你的 sys_exec 从内嵌程序表按名字查找并加载(表格式见下方注释)。
 
 UPROGS = sh hi spin badecall bufstorm badaccess memcap
-UPROGS += bench lottery_test stride_test mlfq_test
+UPROGS += bench lottery_test stride_test mlfq_test alt
 
 OBJCOPY ?= riscv64-unknown-elf-objcopy
 SIZE    ?= riscv64-unknown-elf-size

@@ -139,9 +139,9 @@ void main() {
     // virtio_disk_init(); // emulated hard disk
     userinit();         // first user process
 
-    started = 1;
+    __atomic_store_n(&started, 1, __ATOMIC_RELEASE);
   } else {
-    while (started == 0)
+    while (__atomic_load_n(&started, __ATOMIC_ACQUIRE) == 0)
       ;
 
     printk("hart %d starting\n", cpuid());
