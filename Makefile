@@ -58,13 +58,14 @@ clean:
 # 你的 sys_exec 从内嵌程序表按名字查找并加载(表格式见下方注释)。
 
 UPROGS = sh hi spin badecall bufstorm badaccess memcap
+UPROGS += bench lottery_test stride_test
 
 OBJCOPY ?= riscv64-unknown-elf-objcopy
 SIZE    ?= riscv64-unknown-elf-size
 
 UFLAGS = -Wall -Werror -O -std=gnu99 -mcmodel=medany -ffreestanding \
          -nostdlib -fno-common -ggdb -march=rv64gc \
-         -fno-stack-protector -fno-pie -I.
+         -fno-stack-protector -fno-pie -I. -DSID=2024302111292
 
 # usys 存根由 perl 脚本自动生成(课程预置支撑脚本，请勿修改)
 $U/usys.S: $U/usys.pl
