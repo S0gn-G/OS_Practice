@@ -87,6 +87,7 @@ void            syscall();
 
 // trap.c
 extern uint     ticks;
+extern struct spinlock tickslock;
 void            prepare_return(void);
 void            trapinit(void);
 void            trapinithart(void);

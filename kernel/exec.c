@@ -2,6 +2,7 @@
 #include "param.h"
 #include "course_sid.h"
 #include "riscv.h"
+#include "spinlock.h"
 #include "proc.h"
 #include "defs.h"
 
