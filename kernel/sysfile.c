@@ -66,17 +66,45 @@ uint64 sys_write(void) {
   return consolewrite(1, buf, n);
 }
 
-//
-// exec(name, argv) —— 名字在用户空间，Sv39 下内核页表没有映射用户地址，
-// 必须先 copyinstr 拷进内核缓冲；argv 在 lab2 一律忽略(能力目标 §2.3)。
-//
 uint64 sys_exec(void) {
-  char name[MAXPATH];
+  char path[MAXPATH], *argv[MAXARG];
+  int i;
+  uint64 uargv, uarg;
 
-  if (argstr(0, name, sizeof(name)) < 0)
+  argaddr(1, &uargv);
+  if (argstr(0, path, MAXPATH) < 0) {
     return -1;
+  }
+  memset(argv, 0, sizeof(argv));
+  for (i = 0;; i++) {
+    if (i >= NELEM(argv)) {
+      goto bad;
+    }
+    if (fetchaddr(uargv + sizeof(uint64) * i, (uint64*)&uarg) < 0) {
+      goto bad;
+    }
+    if (uarg == 0) {
+      argv[i] = 0;
+      break;
+    }
+    argv[i] = kalloc();
+    if (argv[i] == 0)
+      goto bad;
+    if (fetchstr(uarg, argv[i], PGSIZE) < 0)
+      goto bad;
+  }
 
-  return kexec(name, 0);
+  int ret = kexec(path, argv);
+
+  for (i = 0; i < NELEM(argv) && argv[i] != 0; i++)
+    kfree(argv[i]);
+
+  return ret;
+
+bad:
+  for (i = 0; i < NELEM(argv) && argv[i] != 0; i++)
+    kfree(argv[i]);
+  return -1;
 }
 
 //

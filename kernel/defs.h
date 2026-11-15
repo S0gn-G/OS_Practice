@@ -82,6 +82,7 @@ void            swtch(struct context*, struct context*);
 void            argint(int, int*);
 void            argaddr(int, uint64*);
 int             argstr(int, char*, int);
+int             fetchaddr(uint64, uint64*);
 int             fetchstr(uint64, char*, int);
 void            syscall();
 

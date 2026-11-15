@@ -7,6 +7,17 @@
 #include "syscall.h"
 #include "defs.h"
 
+// Fetch the uint64 at addr from the current process.
+int fetchaddr(uint64 addr, uint64* ip) {
+  struct proc* p = myproc();
+  if (addr >= p->sz ||
+      addr + sizeof(uint64) > p->sz) // both tests needed, in case of overflow
+    return -1;
+  if (copyin(p->pagetable, p->sz, (char*)ip, addr, sizeof(*ip)) != 0)
+    return -1;
+  return 0;
+}
+
 // Fetch the nul-terminated string at addr from the current process.
 // Returns length of string, not including nul, or -1 for error.
 int fetchstr(uint64 addr, char* buf, int max) {
@@ -83,6 +94,7 @@ extern uint64 sys_write(void);
 extern uint64 sys_schedstat(void);
 extern uint64 sys_time_rdtime(void);
 extern uint64 sys_setickets(void);
+// extern uint64 sys_pmc(void);
 
 // An array mapping syscall numbers from syscall.h
 // to the function that handles the system call.
@@ -113,6 +125,7 @@ static uint64 (*syscalls[])(void) = {
   [SYS_schedstat] = sys_schedstat,
   [SYS_time_rdtime] = sys_time_rdtime,
   [SYS_setickets] = sys_setickets,
+  // [SYS_pmc]     = sys_pmc,
   // clang-format on
 };
 
