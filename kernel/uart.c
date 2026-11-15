@@ -2,10 +2,7 @@
 // low-level driver for 16550a UART.
 //
 
-#include "types.h"
-#include "param.h"
 #include "memlayout.h"
-#include "riscv.h"
 #include "spinlock.h"
 #include "defs.h"
 
@@ -36,16 +33,15 @@
 #define LSR_RX_READY    (1 << 0) // input is waiting to be read from RHR
 #define LSR_TX_IDLE     (1 << 5) // THR can accept another character to send
 
-// for sending threads to serialize their writes
+// for transmission.
 static struct spinlock tx_lock;
+static int tx_busy; // is the UART busy sending?
 static int tx_chan; // &tx_chan is the "wait channel"
 
 extern volatile int panicking; // from printk.c
 extern volatile int panicked;  // from printk.c
 
 void uartinit(void) {
-  initlock(&tx_lock, "uart");
-
   // disable interrupts.
   WriteReg(IER, 0x00);
 
@@ -67,23 +63,27 @@ void uartinit(void) {
 
   // enable transmit and receive interrupts.
   WriteReg(IER, IER_TX_ENABLE | IER_RX_ENABLE);
+
+  initlock(&tx_lock, "uart");
 }
 
 // transmit buf[] to the uart. it blocks if the
 // uart is busy, so it cannot be called from
 // interrupts, only from write() system calls.
 void uartwrite(char buf[], int n) {
-  int i = 0;
-
   acquire(&tx_lock);
+
+  int i = 0;
   while (i < n) {
-    if (ReadReg(LSR) & LSR_TX_IDLE) {
-      WriteReg(THR, buf[i]);
-      i += 1;
-    } else {
+    while (tx_busy != 0) {
+      // wait for a UART interrupt to set tx_busy to 0.
       sleep(&tx_chan, &tx_lock);
     }
+    WriteReg(THR, buf[i]);
+    i += 1;
+    tx_busy = 1;
   }
+
   release(&tx_lock);
 }
 
@@ -126,12 +126,13 @@ static int uartgetc(void) {
 void uartintr(void) {
   ReadReg(ISR); // acknowledge the interrupt
 
+  acquire(&tx_lock);
   if (ReadReg(LSR) & LSR_TX_IDLE) {
     // UART finished transmitting; wake up sending thread.
-    acquire(&tx_lock);
+    tx_busy = 0;
     wakeup(&tx_chan);
-    release(&tx_lock);
   }
+  release(&tx_lock);
 
   // read and process incoming characters, if any.
   while (1) {
