@@ -86,11 +86,9 @@ int kexec(char* path, char** argv) {
   struct proc* p = myproc();
   pagetable_t pagetable, oldpagetable;
   uint64 filesz, memsz, data_off, sz, totalsz, sp, off, oldsz;
-
-  // lab2 阶段一律忽略 argv: exec 会把整个地址空间换掉，argv 字符串本来
-  // 就躺在被换掉的旧映像里(xv6 的做法是先把它压到新栈上)；内嵌程序
-  // 也都是 main(void)，不需要参数。argv == 0 也必须能用。
-  (void)argv;
+  uint64 ustack[MAXARG];
+  uint64 stack_base;
+  int argc = 0, i;
 
   // 按名字在内嵌程序表里查找，哨兵项 start == 0。
   for (u = _uprog_table; u->start != 0; u = (struct uprog*)uprog_next(u)) {
@@ -100,6 +98,16 @@ int kexec(char* path, char** argv) {
   if (u->start == 0)
     return -1;
 
+  // Count argc before touching the old address space. argv == 0 is used by
+  // forkret() when it execs the first "sh"; it means argc == 0.
+  if (argv != 0) {
+    while (argc < MAXARG && argv[argc] != 0)
+      argc++;
+    if (argc == MAXARG)
+      return -1; // no NULL sentinel within MAXARG
+  }
+
+  totalsz = 0;
   if ((pagetable = proc_pagetable(p)) == 0)
     return -1;
 
@@ -132,29 +140,61 @@ int kexec(char* path, char** argv) {
   totalsz = sz + (LAB3_GUARD_PAGES + USERSTACK) * PGSIZE;
   if (uvmalloc(pagetable, sz, totalsz, PTE_W) == 0)
     goto bad;
-  for (int i = 0; i < LAB3_GUARD_PAGES; i++)
+  for (i = 0; i < LAB3_GUARD_PAGES; i++)
     uvmclear(pagetable, sz + (uint64)i * PGSIZE); // guard 页对 U 态不可见
-  sp = totalsz;                                   // 页对齐，自然满足 16 字节栈对齐
 
-  // 3) 伪造第一现场。trapframe 是 kalloc 拿来的脏页，先整块清零。
+  // 3) 在新用户栈顶装配 argc/argv。注意此时还没有提交 p->pagetable，
+  //    所有 copyout 都显式针对新 pagetable；失败时旧地址空间不受影响。
+  sp = totalsz;
+  stack_base = totalsz - (uint64)USERSTACK * PGSIZE;
+
+  // 3a) 从高地址向低地址压入参数字符串本体。
+  for (i = 0; i < argc; i++) {
+    uint64 len = (uint64)strlen(argv[i]) + 1;
+    if (sp < stack_base || len > sp - stack_base)
+      goto bad;
+    sp -= len;
+    sp &= ~0xfULL;
+    if (sp < stack_base)
+      goto bad;
+    if (copyout(pagetable, totalsz, sp, argv[i], len) < 0)
+      goto bad;
+    ustack[i] = sp;
+  }
+  ustack[argc] = 0;
+
+  // 3b) 指针数组放字符串下方，并把最终 sp 对齐到 16 字节。
+  uint64 ptrbytes = (uint64)(argc + 1) * sizeof(uint64);
+  if (sp < stack_base || ptrbytes > sp - stack_base)
+    goto bad;
+  sp -= ptrbytes;
+  sp &= ~0xfULL;
+  if (sp < stack_base)
+    goto bad;
+  if (copyout(pagetable, totalsz, sp, (char*)ustack, ptrbytes) < 0)
+    goto bad;
+
+  // 4) 伪造第一现场。trapframe 是 kalloc 拿来的脏页，先整块清零。
   //    kernel_satp/kernel_sp/kernel_trap/kernel_hartid 四个头部字段由
   //    prepare_return() 在返回用户态之前填好，这里不碰。
   memset(p->trapframe, 0, sizeof(struct trapframe));
-  p->trapframe->epc = 0; // 程序入口 = 加载基地址
-  p->trapframe->sp = sp; // 用户栈顶
+  p->trapframe->epc = 0;    // 程序入口 = 加载基地址
+  p->trapframe->sp = sp;    // 用户栈顶
+  p->trapframe->a1 = sp;    // main(argc, argv) 的 argv
+  // a0（argc）由 syscall() 用 kexec 的返回值写入；不要在这里 return 0。
 
   safestrcpy(p->name, u->name, sizeof(p->name)); // 调试用(procdump、报错)
 
-  // 4) 提交新地址空间，回收旧的。
+  // 5) 提交新地址空间，回收旧的。
   oldpagetable = p->pagetable;
   oldsz = p->sz;
   p->pagetable = pagetable;
   p->sz = totalsz;
   proc_freepagetable(oldpagetable, oldsz);
 
-  return 0; // 进 trapframe->a0，即 main(argc, argv) 的 argc
+  return argc; // syscall() 写入 trapframe->a0，即 main 的 argc
 
 bad:
-  proc_freepagetable(pagetable, sz);
+  proc_freepagetable(pagetable, totalsz ? totalsz : sz);
   return -1;
 }
