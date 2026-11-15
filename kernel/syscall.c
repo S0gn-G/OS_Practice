@@ -94,7 +94,7 @@ extern uint64 sys_write(void);
 extern uint64 sys_schedstat(void);
 extern uint64 sys_time_rdtime(void);
 extern uint64 sys_setickets(void);
-// extern uint64 sys_pmc(void);
+extern uint64 sys_pmc(void);
 
 // An array mapping syscall numbers from syscall.h
 // to the function that handles the system call.
@@ -125,7 +125,7 @@ static uint64 (*syscalls[])(void) = {
   [SYS_schedstat] = sys_schedstat,
   [SYS_time_rdtime] = sys_time_rdtime,
   [SYS_setickets] = sys_setickets,
-  // [SYS_pmc]     = sys_pmc,
+  [SYS_pmc]     = sys_pmc,
   // clang-format on
 };
 

@@ -148,3 +148,17 @@ uint64 sys_setickets(void) {
   release(&p->lock);
   return 0;
 }
+
+// lab5: physical memory / COW observation.
+//   which == 0: cumulative number of real COW copies (kalloc + memmove)
+//   which == 1: current number of shared physical pages (refcnt > 1)
+uint64 sys_pmc(void) {
+  int which;
+
+  argint(0, &which);
+  if (which == 0)
+    return kcow_copy_count();
+  if (which == 1)
+    return kshared_count();
+  return -1;
+}

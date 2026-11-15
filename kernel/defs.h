@@ -23,6 +23,12 @@ void            kinit(void);
 uint64          kalloc_nfree(void);
 uint64          kalloc_total(void);
 uint64          kalloc_usable(void);
+void            kref_inc(uint64);
+uint64          kref_get(uint64);
+uint64          kshared_count(void);
+uint64          kcow_copy_count(void);
+void            kcow_copy_inc(void);
+void            kref_selftest(void);
 
 // plic.c
 void            plicinit(void);

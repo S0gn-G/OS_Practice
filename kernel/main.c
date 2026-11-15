@@ -126,6 +126,7 @@ void main() {
     banner();
 
     kinit();            // physical page allocator //
+    kref_selftest();    // lab5 stage 1: refcnt conservation self-test
     kvminit();          // create kernel page table
     kvminithart();      // turn on paging
     procinit();         // process table
