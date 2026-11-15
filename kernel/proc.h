@@ -101,6 +101,7 @@ struct proc {
   int tickets;          // tickets for lottery/stride policies
   int mlfq_level;       // current MLFQ queue, 0 is the highest priority
   int preempted;        // yielded due to a higher-priority wakeup
+  int cow_copies;       // lab5: this process's cumulative real COW copies
 
   // these are private to the process, so p->lock need not be held.
   uint64 kstack;               // Virtual address of kernel stack

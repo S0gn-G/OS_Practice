@@ -176,6 +176,7 @@ found:
   p->tickets = 7 + COURSE_SID % 13; // lab4 default ticket count
   p->mlfq_level = 0;                // new processes start at the top queue
   p->preempted = 0;
+  p->cow_copies = 0;                // lab5: per-process COW copy budget
 
   // Allocate a trapframe page.
   if ((p->trapframe = (struct trapframe*)kalloc()) == 0) {

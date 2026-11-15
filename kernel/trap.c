@@ -113,9 +113,32 @@ uint64 usertrap(void) {
     syscall();
   } else if ((which_dev = devintr()) != 0) {
     // ok
-  } else if ((r_scause() == 15 || r_scause() == 13) &&
-             vmfault(p->pagetable, p->sz, r_stval(), (r_scause() == 13) ? 1 : 0) != 0) {
-    // page fault on lazily-allocated page
+  } else if (r_scause() == 15) {
+    // Store/AMO page fault: either a legal COW write, or a lazily allocated
+    // sbrk page, or an illegal write to text/guard/unmapped memory.
+    uint64 va = r_stval();
+
+    // LAB5_KILL_SEMANTICS == 0: if the process was killed by another hart,
+    // terminate immediately without performing the COW page copy.
+    if (LAB5_KILL_SEMANTICS == 0 && killed(p))
+      kexit(-1);
+
+    if (cow_alloc(p->pagetable, va) < 0) {
+      // Not a COW page. Keep lab3's lazy-sbrk behavior: an address inside
+      // p->sz that has no PTE yet is legal and can be allocated on demand.
+      if (vmfault(p->pagetable, p->sz, va, 0) == 0) {
+        printk("usertrap(): unexpected scause 0x%lx pid=%d\n", r_scause(), p->pid);
+        printk("            sepc=0x%lx stval=0x%lx\n", r_sepc(), va);
+        setkilled(p);
+      }
+    }
+  } else if (r_scause() == 13) {
+    // Load page fault on a lazily allocated page.
+    if (vmfault(p->pagetable, p->sz, r_stval(), 1) == 0) {
+      printk("usertrap(): unexpected scause 0x%lx pid=%d\n", r_scause(), p->pid);
+      printk("            sepc=0x%lx stval=0x%lx\n", r_sepc(), r_stval());
+      setkilled(p);
+    }
   } else {
     printk("usertrap(): unexpected scause 0x%lx pid=%d\n", r_scause(), p->pid);
     printk("            sepc=0x%lx stval=0x%lx\n", r_sepc(), r_stval());

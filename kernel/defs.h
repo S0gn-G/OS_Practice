@@ -18,17 +18,17 @@ int             kexec(char*, char**);
 
 // kalloc.c
 void*           kalloc(void);
-void            kfree(void*);
-void            kinit(void);
 uint64          kalloc_nfree(void);
 uint64          kalloc_total(void);
 uint64          kalloc_usable(void);
-void            kref_inc(uint64);
-uint64          kref_get(uint64);
-uint64          kshared_count(void);
 uint64          kcow_copy_count(void);
 void            kcow_copy_inc(void);
+void            kfree(void*);
+void            kinit(void);
+uint64          kref_get(uint64);
+void            kref_inc(uint64);
 void            kref_selftest(void);
+uint64          kshared_count(void);
 
 // plic.c
 void            plicinit(void);
@@ -109,6 +109,7 @@ void            uartwrite(char [], int);
 int             copyin(pagetable_t, uint64, char*, uint64, uint64);
 int             copyinstr(pagetable_t, uint64, char*, uint64, uint64);
 int             copyout(pagetable_t, uint64, uint64, char*, uint64);
+int             cow_alloc(pagetable_t, uint64);
 void            dump_pagetable(pagetable_t);
 int             ismapped(pagetable_t, uint64);
 void            kvminit(void);

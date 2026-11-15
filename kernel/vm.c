@@ -1,12 +1,19 @@
 #include "types.h"
 #include "memlayout.h"
 #include "riscv.h"
+#include "spinlock.h"
+#include "proc.h"
+#include "course_sid.h"
 #include "defs.h"
 
 /*
  * the kernel's page table.
  */
 pagetable_t kernel_pagetable;
+
+// lab5: serialize "check refcnt -> kalloc/memmove -> kfree old page" in
+// cow_alloc so two harts cannot both observe refcnt == 2 and copy twice.
+static struct spinlock cow_lock;
 
 extern char etext[]; // kernel.ld sets this to end of kernel code.
 
@@ -54,6 +61,7 @@ void kvmmap(pagetable_t kpgtbl, uint64 va, uint64 pa, uint64 sz, int perm) {
 
 // Initialize the kernel_pagetable, shared by all CPUs.
 void kvminit(void) {
+  initlock(&cow_lock, "cow"); // serializes COW separation across harts
   kernel_pagetable = kvmmake();
 }
 
@@ -313,36 +321,58 @@ void uvmfree(pagetable_t pagetable, uint64 sz) {
   freewalk(pagetable);
 }
 
-// Given a parent process's page table, copy
-// its memory into a child's page table.
-// Copies both the page table and the
-// physical memory.
-// returns 0 on success, -1 on failure.
-// frees any allocated pages on failure.
+// Given a parent process's page table, establish a child page table that
+// shares the parent's physical pages (copy-on-write) instead of copying them.
+//
+//  - writable pages: clear PTE_W and set PTE_COW in BOTH parent and child;
+//  - read-only text/rodata: share as-is, never mark PTE_COW, so an illegal
+//    write can still be distinguished from a legal COW write;
+//  - guard pages (invalid PTE, or lab3's valid-but-non-user dummy mapping):
+//    skip, do not panic;
+//  - TRAMPOLINE/TRAPFRAME live outside [0, sz) and never pass through here.
+//
+// returns 0 on success, -1 on failure; already mapped child pages are unmapped
+// on failure, which also drops their reference counts.
 int uvmcopy(pagetable_t old, pagetable_t new, uint64 sz) {
   pte_t* pte;
   uint64 pa, i;
   uint flags;
-  char* mem;
 
   for (i = 0; i < sz; i += PGSIZE) {
     if ((pte = walk(old, i, 0)) == 0)
       continue; // page table entry hasn't been allocated
     if ((*pte & PTE_V) == 0)
-      continue; // physical page hasn't been allocated
+      continue; // guard hole / lazily unallocated page
+    // lab3 marks the stack guard page as a valid but non-user mapping (PTE_U
+    // cleared), not an invalid PTE. Skip it: it must not participate in COW.
+    if ((*pte & PTE_U) == 0)
+      continue;
+
     pa = PTE2PA(*pte);
     flags = PTE_FLAGS(*pte);
-    if ((mem = kalloc()) == 0)
-      goto err;
-    memmove(mem, (char*)pa, PGSIZE);
-    if (mappages(new, i, PGSIZE, (uint64)mem, flags) != 0) {
-      kfree(mem);
-      goto err;
+
+    if (flags & PTE_W) {
+      // The parent must become read-only too; otherwise its next store would
+      // silently modify the page the child is sharing.
+      flags = (flags & ~PTE_W) | PTE_COW;
+      *pte = PA2PTE(pa) | flags;
     }
+
+    if (mappages(new, i, PGSIZE, pa, flags) != 0)
+      goto err;
+
+    // Count the child's new mapping only after mappages succeeded, so the
+    // rollback path below restores the reference count exactly.
+    kref_inc(pa);
   }
+
+  // The parent may have cached writable translations for pages we just made
+  // read-only; flush before it returns to user mode.
+  sfence_vma();
   return 0;
 
 err:
+  sfence_vma();
   uvmunmap(new, 0, i / PGSIZE, 1);
   return -1;
 }
@@ -356,6 +386,83 @@ void uvmclear(pagetable_t pagetable, uint64 va) {
   if (pte == 0)
     panic("uvmclear");
   *pte &= ~PTE_U;
+}
+
+// lab5: resolve a write fault on a COW page.
+//
+// Returns 0 if the page is now private and writable, -1 if va is not a legal
+// COW page (unmapped hole, guard page, read-only text, OOM, ...).
+//
+// Fast path: refcnt == 1 means every other sharer has already separated or
+// exited, so we only clear PTE_COW and restore PTE_W in place.
+// Slow path: allocate a new page, copy, repoint the PTE, then drop the old
+// page's reference. Only the slow path counts toward pmc(0) and the per-process
+// LAB5_COW_BUDGET.
+int cow_alloc(pagetable_t pagetable, uint64 va) {
+  pte_t* pte;
+  struct proc* p = myproc();
+  uint64 old_pa, new_pa, flags, refs;
+
+  if (va >= MAXVA)
+    return -1;
+  va = PGROUNDDOWN(va);
+
+  // Serialize the check-refcnt -> copy -> drop-old-page sequence. Without this,
+  // two harts could both see refcnt == 2 and each make a copy.
+  acquire(&cow_lock);
+
+  pte = walk(pagetable, va, 0);
+  if (pte == 0 || (*pte & PTE_V) == 0 || (*pte & PTE_U) == 0) {
+    release(&cow_lock);
+    return -1;
+  }
+  if (*pte & PTE_W) {
+    release(&cow_lock);
+    return 0; // already writable
+  }
+  if ((*pte & PTE_COW) == 0) {
+    release(&cow_lock);
+    return -1; // read-only text/rodata, not a COW page
+  }
+
+  old_pa = PTE2PA(*pte);
+  refs = kref_get(old_pa);
+  if (refs == 0) {
+    release(&cow_lock);
+    return -1; // corrupted mapping: page is already free
+  }
+
+  if (refs == 1) {
+    // Sole owner: no kalloc, no memmove, and no pmc(0) accounting.
+    *pte = (*pte & ~PTE_COW) | PTE_W;
+    sfence_vma();
+    release(&cow_lock);
+    return 0;
+  }
+
+  new_pa = (uint64)kalloc();
+  if (new_pa == 0) {
+    release(&cow_lock);
+    return -1;
+  }
+
+  // Account only real copies (refcnt == 1 restores are excluded).
+  p->cow_copies++;
+  if (p->cow_copies == LAB5_COW_BUDGET)
+    printk("[cow] pid=%d reached LAB5_COW_BUDGET=%d, downgrade: continue copying\n",
+           p->pid, LAB5_COW_BUDGET);
+
+  // Copy before dropping the old page's reference: kfree(old_pa) may reclaim it
+  // once its count reaches zero.
+  memmove((void*)new_pa, (void*)old_pa, PGSIZE);
+  flags = (PTE_FLAGS(*pte) & ~PTE_COW) | PTE_W;
+  *pte = PA2PTE(new_pa) | flags;
+  kcow_copy_inc();
+  kfree((void*)old_pa);
+  sfence_vma();
+
+  release(&cow_lock);
+  return 0;
 }
 
 // Copy from kernel to user.
@@ -378,9 +485,18 @@ int copyout(pagetable_t pagetable, uint64 psz, uint64 dstva, char* src, uint64 l
     }
 
     pte = walk(pagetable, va0, 0);
-    // forbid copyout over read-only user text pages.
-    if ((*pte & PTE_W) == 0)
-      return -1;
+    // Kernel writes into a COW page must separate it first; read-only text
+    // pages (no PTE_COW) still reject the write.
+    if ((*pte & PTE_W) == 0) {
+      if ((*pte & PTE_COW) == 0)
+        return -1;
+      if (cow_alloc(pagetable, va0) < 0)
+        return -1;
+      pa0 = walkaddr(pagetable, va0);
+      pte = walk(pagetable, va0, 0);
+      if (pa0 == 0 || pte == 0 || (*pte & PTE_W) == 0)
+        return -1;
+    }
 
     n = PGSIZE - (dstva - va0);
     if (n > len)
