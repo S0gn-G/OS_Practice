@@ -62,7 +62,7 @@ clean:
 
 UPROGS = sh hi spin badecall bufstorm badaccess memcap
 UPROGS += bench lottery_test stride_test mlfq_test alt
-UPROGS += zerocopy cowpair echo
+UPROGS += zerocopy cowpair echo cowtest
 
 OBJCOPY ?= riscv64-unknown-elf-objcopy
 SIZE    ?= riscv64-unknown-elf-size
