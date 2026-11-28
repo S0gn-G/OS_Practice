@@ -14,6 +14,7 @@ struct superblock;
 
 // bio.c
 void            binit(void);
+void            bio_selftest(void);
 void            bpin(struct buf*);
 struct buf*     bread(uint, uint);
 void            brelse(struct buf*);
@@ -40,6 +41,7 @@ int             filestat(struct file*, uint64 addr);
 int             filewrite(struct file*, uint64, int n);
 
 // fs.c
+extern struct superblock sb;
 int             dirlink(struct inode*, char*, uint);
 struct inode*   dirlookup(struct inode*, char*, uint*);
 void            fsinit(int);
@@ -78,6 +80,7 @@ uint64          kshared_count(void);
 void            begin_op(void);
 void            end_op(void);
 void            initlog(int, struct superblock*);
+void            log_selftest(void);
 void            log_write(struct buf*);
 
 // plic.c

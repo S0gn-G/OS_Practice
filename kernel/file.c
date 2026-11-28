@@ -12,6 +12,13 @@
 #include "file.h"
 #include "stat.h"
 #include "proc.h"
+#include "course_sid.h"
+
+// Cache-pinning budget and per-operation block budget (see section 0.3 of
+// the lab manual).  These must match the definitions in log.c.  For this
+// course id LAB6_BUF_SLOTS is 12, so LOG_PIN_CAP == 9 and OP_MAX_BLOCKS == 9.
+#define LOG_PIN_CAP (LAB6_BUF_SLOTS - 3) // 9
+#define OP_MAX_BLOCKS LOG_PIN_CAP        // 9
 
 struct devsw devsw[NDEV];
 struct {
@@ -133,11 +140,11 @@ int filewrite(struct file* f, uint64 addr, int n) {
       return -1;
     ret = devsw[f->major].write(1, addr, n);
   } else if (f->type == FD_INODE) {
-    // write a few blocks at a time to avoid exceeding
-    // the maximum log transaction size, including
-    // i-node, indirect block, allocation blocks,
-    // and 2 blocks of slop for non-aligned writes.
-    int max = ((MAXOPBLOCKS - 1 - 1 - 2) / 2) * BSIZE;
+    // Write in chunks that fit in one log transaction.  With
+    // OP_MAX_BLOCKS == 9 the formula below gives 2 blocks (2048 bytes) per
+    // sub-transaction, leaving room for the inode, indirect and bitmap
+    // blocks plus 2 blocks of slop for a non-aligned write.
+    int max = ((OP_MAX_BLOCKS - 4) / 2) * BSIZE;
     int i = 0;
     while (i < n) {
       int n1 = n - i;

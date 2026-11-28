@@ -7,6 +7,10 @@
 #include "course_sid.h"
 #include "defs.h"
 
+// lab6: run the stage-1 (buffer cache) and stage-2 (log absorption) kernel
+// self-tests in the first process' forkret().  Set to 0 to skip them.
+#define LAB6_SELFTEST 1
+
 struct cpu cpus[NCPU];
 
 struct proc proc[NPROC];
@@ -37,10 +41,21 @@ void forkret(void) {
   if (first) {
     first = 0;
 
+#if LAB6_SELFTEST
+    // lab6 stage 1: exercise the buffer cache before the file system is
+    // mounted; only raw, unallocated high data blocks are touched.
+    bio_selftest();
+#endif
+
     // File system initialization must be run in the context of a
     // regular process (e.g., because it calls sleep), and thus cannot
     // be run from main().
     fsinit(ROOTDEV);
+
+#if LAB6_SELFTEST
+    // lab6 stage 2: exercise log absorption now that the log is ready.
+    log_selftest();
+#endif
 
     // We can invoke kexec() now that file system is initialized.
     // Put the return value (argc) of kexec into a0.

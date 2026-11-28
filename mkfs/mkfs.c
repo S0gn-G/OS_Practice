@@ -10,6 +10,7 @@
 #include "kernel/fs.h"
 #include "kernel/stat.h"
 #include "kernel/param.h"
+#include "kernel/course_sid.h"
 
 #ifndef static_assert
 #define static_assert(a, b)                                                    \
@@ -27,7 +28,7 @@
 
 int nbitmap = FSSIZE / BPB + 1;
 int ninodeblocks = NINODES / IPB + 1;
-int nlog = LOGBLOCKS + 1; // Header followed by LOGBLOCKS data blocks.
+int nlog = LAB6_LOG_BLOCKS + 1; // Header followed by LAB6_LOG_BLOCKS data blocks.
 int nmeta;   // Number of meta blocks (boot, sb, nlog, inode, bitmap)
 int nblocks; // Number of data blocks
 
