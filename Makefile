@@ -63,7 +63,7 @@ mkfs/mkfs: mkfs/mkfs.c $K/fs.h $K/param.h
 
 .PRECIOUS: %.o
 
-UPROGS = sh hi spin badecall bufstorm badaccess memcap
+UPROGS = init sh hi spin badecall bufstorm badaccess memcap
 UPROGS += bench lottery_test stride_test mlfq_test alt
 UPROGS += zerocopy cowpair echo cowtest
 UPROGS += fsstress cat crashtest

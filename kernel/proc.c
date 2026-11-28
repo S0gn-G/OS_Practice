@@ -44,7 +44,7 @@ void forkret(void) {
 
     // We can invoke kexec() now that file system is initialized.
     // Put the return value (argc) of kexec into a0.
-    p->trapframe->a0 = kexec("/sh", (char *[]){"/sh", 0});
+    p->trapframe->a0 = kexec("/init", (char *[]){"/init", 0});
     if (p->trapframe->a0 == -1) {
       panic("exec");
     }
@@ -276,7 +276,7 @@ int growproc(int n) {
 // Create a new process, copying the parent.
 // Sets up child kernel stack to return as if from fork() system call.
 int kfork(void) {
-  int pid;
+  int i, pid;
   struct proc* np;
   struct proc* p = myproc();
 
@@ -300,10 +300,10 @@ int kfork(void) {
   np->trapframe->a0 = 0;
 
   // increment reference counts on open file descriptors.
-  // for (i = 0; i < NOFILE; i++)
-    // if (p->ofile[i])
-      // np->ofile[i] = filedup(p->ofile[i]);
-  // np->cwd = idup(p->cwd);
+  for (i = 0; i < NOFILE; i++)
+    if (p->ofile[i])
+      np->ofile[i] = filedup(p->ofile[i]);
+  np->cwd = idup(p->cwd);
 
   safestrcpy(np->name, p->name, sizeof(p->name));
 
@@ -345,18 +345,18 @@ void kexit(int status) {
     panic("init exiting");
 
   // Close all open files.
-  // for (int fd = 0; fd < NOFILE; fd++) {
-    // if (p->ofile[fd]) {
-      // struct file *f = p->ofile[fd];
-      // fileclose(f);
-      // p->ofile[fd] = 0;
-    // }
-  // }
+  for (int fd = 0; fd < NOFILE; fd++) {
+    if (p->ofile[fd]) {
+      struct file* f = p->ofile[fd];
+      fileclose(f);
+      p->ofile[fd] = 0;
+    }
+  }
 
-  // begin_op();
-  // iput(p->cwd);
-  // end_op();
-  // p->cwd = 0;
+  begin_op();
+  iput(p->cwd);
+  end_op();
+  p->cwd = 0;
 
   acquire(&wait_lock);
 
