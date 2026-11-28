@@ -5,6 +5,7 @@
 #include "spinlock.h"
 #include "proc.h"
 #include "defs.h"
+#include "course_sid.h"
 #include "elf.h"
 
 static int loadseg(pde_t*, uint64, struct inode*, uint, uint);
@@ -79,18 +80,18 @@ int kexec(char* path, char** argv) {
   p = myproc();
   uint64 oldsz = p->sz;
 
-  // Allocate some pages at the next page boundary.
-  // Make the first inaccessible as a stack guard.
-  // Use the rest as the user stack.
+  // Allocate some pages at the next page boundary.  The lowest
+  // LAB3_GUARD_PAGES pages are guard pages: mapped without PTE_U so that
+  // any user access faults.  The page above them is the user stack.
   sz = PGROUNDUP(sz);
   uint64 sz1;
-  if ((sz1 = uvmalloc(pagetable, sz, sz + (USERSTACK + 1) * PGSIZE, PTE_W)) ==
-      0)
+  if ((sz1 = uvmalloc(pagetable, sz, sz + (LAB3_GUARD_PAGES + 1) * PGSIZE, PTE_W)) == 0)
     goto bad;
   sz = sz1;
-  uvmclear(pagetable, sz - (USERSTACK + 1) * PGSIZE);
+  for (i = 0; i < LAB3_GUARD_PAGES; i++)
+    uvmclear(pagetable, sz - (LAB3_GUARD_PAGES + 1) * PGSIZE + i * PGSIZE);
   sp = sz;
-  stackbase = sp - USERSTACK * PGSIZE;
+  stackbase = sp - PGSIZE;
 
   // Copy argument strings into new stack, remember their
   // addresses in ustack[].

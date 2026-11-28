@@ -41,6 +41,10 @@ void forkret(void) {
   if (first) {
     first = 0;
 
+    // We no longer hold p->lock; the file system below sleeps on disk I/O,
+    // so run it with interrupts enabled.
+    intr_on();
+
 #if LAB6_SELFTEST
     // lab6 stage 1: exercise the buffer cache before the file system is
     // mounted; only raw, unallocated high data blocks are touched.
@@ -51,6 +55,9 @@ void forkret(void) {
     // regular process (e.g., because it calls sleep), and thus cannot
     // be run from main().
     fsinit(ROOTDEV);
+
+    // The first process starts in the root directory.
+    p->cwd = namei("/");
 
 #if LAB6_SELFTEST
     // lab6 stage 2: exercise log absorption now that the log is ready.
@@ -260,8 +267,7 @@ void userinit(void) {
   p = allocproc();
   initproc = p;
 
-  p->cwd = namei("/");
-
+  // p->cwd is set by forkret() once the file system is mounted.
   p->state = RUNNABLE;
 
   release(&p->lock);

@@ -1,5 +1,6 @@
 CC   = riscv64-unknown-elf-gcc
 LD   = riscv64-unknown-elf-ld
+OBJCOPY = riscv64-unknown-elf-objcopy
 
 CFLAGS = -Wall -Werror -O -std=gnu99 -mcmodel=medany -ffreestanding \
          -nostdlib -fno-common -ggdb -march=rv64gc -fno-stack-protector -fno-pie -I .
@@ -52,6 +53,7 @@ ULIB = $U/ulib.o $U/usys.o $U/printf.o $U/common.o
 
 _%: %.o $(ULIB) $U/user.ld
 	$(LD) $(LDFLAGS) -T $U/user.ld -o $@ $< $(ULIB)
+	$(OBJCOPY) -S $@
 
 $U/usys.S: $U/usys.pl
 	perl $U/usys.pl > $U/usys.S
@@ -67,7 +69,7 @@ mkfs/mkfs: mkfs/mkfs.c $K/fs.h $K/param.h
 UPROGS = init sh hi spin badecall bufstorm badaccess memcap
 UPROGS += bench lottery_test stride_test mlfq_test alt
 UPROGS += zerocopy cowpair echo cowtest
-UPROGS += fsstress cat crashtest
+UPROGS += fsstress cat crashtest fstest
 
 fs.img: mkfs/mkfs $(patsubst %,$U/_%,$(UPROGS))
 	./mkfs/mkfs fs.img $(patsubst %,$U/_%,$(UPROGS))
