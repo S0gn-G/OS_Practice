@@ -1,6 +1,6 @@
+_*
 *.o
 *.img
+mkfs/mkfs
 kernel/kernel
-kernel/userimg.S
 user/usys.S
-user-flat/

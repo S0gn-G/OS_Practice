@@ -83,6 +83,17 @@ uint64 sys_kill(void) {
   return kkill(pid);
 }
 
+// return how many clock tick interrupts have occurred
+// since start.
+uint64 sys_uptime(void) {
+  uint xticks;
+
+  acquire(&tickslock);
+  xticks = ticks;
+  release(&tickslock);
+  return xticks;
+}
+
 // lab4: query a process's CPU tick counters.
 // pid == -1 means the current process.
 uint64 sys_schedstat(void) {

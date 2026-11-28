@@ -1,6 +1,7 @@
 // Mutual exclusion spin locks.
 
 #include "types.h"
+#include "param.h"
 #include "spinlock.h"
 #include "riscv.h"
 #include "proc.h"

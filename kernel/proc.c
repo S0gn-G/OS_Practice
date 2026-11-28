@@ -40,13 +40,11 @@ void forkret(void) {
     // File system initialization must be run in the context of a
     // regular process (e.g., because it calls sleep), and thus cannot
     // be run from main().
-    // fsinit(ROOTDEV);
+    fsinit(ROOTDEV);
 
     // We can invoke kexec() now that file system is initialized.
     // Put the return value (argc) of kexec into a0.
-    // lab2: 还没有文件系统，kexec 改成从内嵌程序表 _uprog_table 里
-    // 按名字装载；第一个用户程序是 sh(表内名字没有前导 '/')。
-    p->trapframe->a0 = kexec("sh", 0);
+    p->trapframe->a0 = kexec("/sh", (char *[]){"/sh", 0});
     if (p->trapframe->a0 == -1) {
       panic("exec");
     }
@@ -247,7 +245,7 @@ void userinit(void) {
   p = allocproc();
   initproc = p;
 
-  // p->cwd = namei("/");
+  p->cwd = namei("/");
 
   p->state = RUNNABLE;
 

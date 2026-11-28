@@ -2,7 +2,7 @@ CC   = riscv64-unknown-elf-gcc
 LD   = riscv64-unknown-elf-ld
 
 CFLAGS = -Wall -Werror -O -std=gnu99 -mcmodel=medany -ffreestanding \
-         -nostdlib -fno-common -ggdb -march=rv64gc -fno-stack-protector -fno-pie
+         -nostdlib -fno-common -ggdb -march=rv64gc -fno-stack-protector -fno-pie -I .
 LDFLAGS = -z max-page-size=4096
 
 QEMU = qemu-system-riscv64
@@ -47,7 +47,7 @@ $K/%.o: $K/%.c
 $K/%.o: $K/%.S
 	$(CC) $(CFLAGS) -I kernel -c -o $@ $<
 
-ULIB = $U/ulib.o $U/usys.o $U/printf.o
+ULIB = $U/ulib.o $U/usys.o $U/printf.o $U/common.o
 
 _%: %.o $(ULIB) $U/user.ld
 	$(LD) $(LDFLAGS) -T $U/user.ld -o $@ $< $(ULIB)
@@ -56,7 +56,7 @@ $U/usys.S: $U/usys.pl
 	perl $U/usys.pl > $U/usys.S
 
 $U/usys.o : $U/usys.S
-	$(CC) $(CFLAGS) -c -o $@ $<
+	$(CC) $(CFLAGS) -I . -c -o $@ $<
 
 mkfs/mkfs: mkfs/mkfs.c $K/fs.h $K/param.h
 	gcc -Wno-unknown-attributes -I . -o $@ $<
