@@ -45,7 +45,7 @@ void
 crash_at(int stage)
 {
   armed_crash_stage = 0;
-  printf("[crash] injecting power-off at stage %d\n", stage);
+  printk("[crash] injecting power-off at stage %d\n", stage);
   __sync_synchronize();
   *(volatile uint32 *)TEST_DEVICE_PA = RESET_MAGIC;
   panic("crash_at: reset failed (check TEST_DEVICE_PA mapping in kvminit)");
@@ -55,12 +55,13 @@ crash_at(int stage)
 uint64
 sys_crash_at(void)
 {
-  int stage = argint(0);
+  int stage;
+  argint(0, &stage);
   if (stage < 0 || stage > 5)
     return -1;
   if (stage == CRASH_BEFORE_OP)
     crash_at(0);
   armed_crash_stage = stage;
-  printf("[crash] armed stage %d for next transaction\n", stage);
+  printk("[crash] armed stage %d for next transaction\n", stage);
   return 0;
 }

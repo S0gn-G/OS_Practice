@@ -32,6 +32,14 @@
 #define LOG_PIN_CAP (LAB6_BUF_SLOTS - 3) // 9
 #define OP_MAX_BLOCKS LOG_PIN_CAP        // 9
 
+// Crash injection points used by stage 3.  The numbers must match the stage
+// numbering in kernel/crash.c and doc/lab6/crashmap.md.
+#define CRASH_LOG_WRITING  1 // write_log(): log data blocks half written
+#define CRASH_LOG_WRITTEN  2 // commit(): log data written, header not yet
+#define CRASH_HEADER_DONE  3 // commit(): header (n > 0) durable, no install
+#define CRASH_INSTALL_HALF 4 // install_trans(): home blocks half written
+#define CRASH_INSTALL_DONE 5 // install done, header not yet cleared
+
 // On-disk log header: n == 0 means no committed transaction; n > 0 means
 // the following n log data blocks (log.start+1 .. log.start+n) belong to
 // the committed transaction and must be installed at block[0..n-1].
@@ -67,6 +75,9 @@ void initlog(int dev, struct superblock* sb) {
 // Copy committed blocks from log to their home location.
 static void install_trans(int recovering) {
   int tail;
+  int half = log.lh.n / 2;
+  if (half == 0)
+    half = 1; // a one-block transaction dies after its only block
 
   for (tail = 0; tail < log.lh.n; tail++) {
     if (recovering) {
@@ -80,6 +91,11 @@ static void install_trans(int recovering) {
       bunpin(dbuf);
     brelse(lbuf);
     brelse(dbuf);
+    // Stage 4: die with half of the home blocks installed.  Never during
+    // boot-time replay, which must be able to restore the whole log.
+    if (recovering == 0 && tail + 1 == half &&
+        crash_should_fire(CRASH_INSTALL_HALF))
+      crash_at(CRASH_INSTALL_HALF);
   }
 }
 
@@ -176,6 +192,9 @@ void end_op(void) {
 // Copy modified blocks from cache to log (step 1 of the commit).
 static void write_log(void) {
   int tail;
+  int half = log.lh.n / 2;
+  if (half == 0)
+    half = 1; // a one-block transaction dies after its only block
 
   for (tail = 0; tail < log.lh.n; tail++) {
     struct buf* to = bread(log.dev, log.start + tail + 1); // log block
@@ -184,14 +203,27 @@ static void write_log(void) {
     bwrite(to); // write the log
     brelse(from);
     brelse(to);
+    // Stage 1: die halfway through the log data blocks; write_head() has
+    // not run yet, so the transaction must not survive the reboot.
+    if (tail + 1 == half && crash_should_fire(CRASH_LOG_WRITING))
+      crash_at(CRASH_LOG_WRITING);
   }
 }
 
 static void commit(void) {
   if (log.lh.n > 0) {
-    write_log();      // 1. Write modified blocks from cache to log
-    write_head();     // 2. Write header to disk -- the real commit
+    write_log(); // 1. Write modified blocks from cache to log
+    // Stage 2: all log data blocks are durable, header is not.
+    if (crash_should_fire(CRASH_LOG_WRITTEN))
+      crash_at(CRASH_LOG_WRITTEN);
+    write_head(); // 2. Write header to disk -- the real commit
+    // Stage 3: the header (n > 0) is durable, install has not started.
+    if (crash_should_fire(CRASH_HEADER_DONE))
+      crash_at(CRASH_HEADER_DONE);
     install_trans(0); // 3. Now install writes to home locations
+    // Stage 5: every home block is written, the header is not cleared.
+    if (crash_should_fire(CRASH_INSTALL_DONE))
+      crash_at(CRASH_INSTALL_DONE);
     log.lh.n = 0;
     write_head(); // 4. Erase the transaction from the log
   }

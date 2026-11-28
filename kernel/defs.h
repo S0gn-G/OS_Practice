@@ -28,6 +28,10 @@ int             consoleread(int user_dst, uint64 dst, int n);
 int             consolewrite(int user_src, uint64 src, int n);
 void            consputc(int);
 
+// crash.c
+void            crash_at(int);
+int             crash_should_fire(int);
+
 // exec.c
 int             kexec(char*, char**);
 

@@ -25,6 +25,10 @@
 #define VIRTIO0     0x10001000
 #define VIRTIO0_IRQ 1
 
+// qemu's SiFive test device: writing 0x7777 to it resets the machine.
+// kernel/crash.c uses the same physical address for crash injection.
+#define TEST_DEVICE_PA 0x100000L
+
 // core-local interrupt controller (CLINT)
 #define CLINT_BASE  0x02000000L
 #define CLINT(hart) (CLINT_BASE + (hart) * 4)
